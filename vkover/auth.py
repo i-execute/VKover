@@ -18,11 +18,16 @@ class TokenRefresher:
             return None
 
     def refresh(self) -> str | None:
-        tok = self._from_localstorage()
-        if tok:
-            with open(self.token_file, "w", encoding="utf-8") as f:
-                json.dump({"access_token": tok}, f)
-        return tok
+        for attempt in range(2):
+            try:
+                tok = self._from_localstorage()
+            except Exception:
+                tok = None
+            if tok:
+                with open(self.token_file, "w", encoding="utf-8") as f:
+                    json.dump({"access_token": tok}, f)
+                return tok
+        return None
 
     def _from_localstorage(self) -> str | None:
         from playwright.sync_api import sync_playwright
@@ -57,9 +62,15 @@ class TokenRefresher:
         def _h(client):
             try:
                 cached = self.read_cached()
-                if cached and cached != client.token:
+                if cached and cached != client.token and time.time() - self._mtime() < 120:
                     return cached
                 return self.refresh()
             except Exception:
                 return None
         return _h
+
+    def _mtime(self) -> float:
+        try:
+            return os.path.getmtime(self.token_file)
+        except OSError:
+            return 0.0
