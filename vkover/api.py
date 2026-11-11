@@ -78,11 +78,20 @@ class VKover:
         """Decorator: register a raw update handler."""
         return self.dispatcher.on_raw(fn)
 
-    def run(self):
-        """Listen to Long Poll forever; auto-refreshes token on expiry."""
+    def run(self, catch_up: bool = True):
+        """Listen to Long Poll forever; auto-refreshes token on expiry.
+        After a reconnect with catch_up=True, missed events are fetched
+        via messages.getLongPollHistory and dispatched first."""
         while True:
             self._lp = LongPoll(self.client)
             try:
+                self._lp.connect()
+                if catch_up and self._lp.pts:
+                    try:
+                        for u in self._lp.catch_up():
+                            self.dispatcher.dispatch(u)
+                    except Exception:
+                        pass
                 for u in self._lp.events():
                     self.dispatcher.dispatch(u)
             except TokenExpired:
@@ -107,8 +116,6 @@ class VKover:
                     except Exception:
                         pass
                 self._lp = None
-            break
-        self.close()
 
     def close(self):
         """Close HTTP sessions."""

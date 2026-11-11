@@ -27,8 +27,7 @@ class TokenRefresher:
     def _from_localstorage(self) -> str | None:
         from playwright.sync_api import sync_playwright
 
-        leveldb = os.path.join(self.profile_dir, "Default", "Local Storage", "leveldb")
-        if not os.path.isdir(leveldb):
+        if not os.path.isdir(self.profile_dir):
             raise FileNotFoundError(f"no profile at {self.profile_dir}")
         with sync_playwright() as pw:
             ctx = pw.chromium.launch_persistent_context(

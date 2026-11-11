@@ -66,5 +66,24 @@ class LongPoll:
             for u in r.get("updates", []):
                 yield list(u)
 
+    def catch_up(self) -> list:
+        """Fetch missed events since self.pts via messages.getLongPollHistory."""
+        if not self.pts:
+            return []
+        out = []
+        while True:
+            r = self.client.call("messages.getLongPollHistory",
+                                 pts=self.pts, msgs_limit=256,
+                                 lp_version=self.VERSION, onlines=True)
+            h = r.get("history", [])
+            more = r.get("more", 0)
+            pts_new = r.get("new_pts", self.pts)
+            if h or pts_new != self.pts:
+                out.extend(list(u) for u in h)
+            self.pts = pts_new
+            if not more:
+                break
+        return out
+
     def close(self):
         self._http.close()
