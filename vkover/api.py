@@ -48,16 +48,34 @@ class VKover:
         self.dispatcher = Dispatcher()
         self._me = None
         self._lp = None
+        self.last_pts = 0
+        self.on_pts = None
 
     @classmethod
     def from_files(cls, token_file: str, profile_dir: str | None = None,
-                   v: str = "5.199") -> "VKover":
-        """Build a client from web_token.json with optional auto-refresh."""
+                   v: str = "5.199", pts_file: str | None = None) -> "VKover":
+        """Build a client from web_token.json with optional auto-refresh.
+        pts_file persists the last seen pts so restarts catch up missed events."""
         import json
         with open(token_file, encoding="utf-8") as f:
             tok = json.load(f)["access_token"]
         refresher = TokenRefresher(profile_dir or ".", token_file) if profile_dir else None
-        return cls(tok, token_refresher=refresher, v=v)
+        vk = cls(tok, token_refresher=refresher, v=v)
+        if pts_file:
+            import os
+            try:
+                with open(pts_file, encoding="utf-8") as f:
+                    vk.last_pts = int(json.load(f)["pts"])
+            except (OSError, ValueError, KeyError):
+                pass
+            def _save_pts(p):
+                try:
+                    with open(pts_file, "w", encoding="utf-8") as f:
+                        json.dump({"pts": p}, f)
+                except OSError:
+                    pass
+            vk.on_pts = _save_pts
+        return vk
 
     @property
     def me(self) -> dict:
@@ -80,19 +98,28 @@ class VKover:
 
     def run(self, catch_up: bool = True):
         """Listen to Long Poll forever; auto-refreshes token on expiry.
-        After a reconnect with catch_up=True, missed events are fetched
-        via messages.getLongPollHistory and dispatched first."""
+        If last_pts was set (e.g. restored from persistent storage), missed
+        events since that point are fetched via getLongPollHistory first."""
         while True:
             self._lp = LongPoll(self.client)
             try:
                 self._lp.connect()
-                if catch_up and self._lp.pts:
+                start_pts = self.last_pts or self._lp.pts
+                if catch_up and start_pts and start_pts < self._lp.pts:
                     try:
+                        self._lp.pts = start_pts
                         for u in self._lp.catch_up():
                             self.dispatcher.dispatch(u)
                     except Exception:
                         pass
                 for u in self._lp.events():
+                    if self._lp.pts:
+                        self.last_pts = self._lp.pts
+                        if self.on_pts:
+                            try:
+                                self.on_pts(self._lp.pts)
+                            except Exception:
+                                pass
                     self.dispatcher.dispatch(u)
             except TokenExpired:
                 if not self.refresher:

@@ -53,11 +53,15 @@ class LongPoll:
                 if code == 1:
                     self.ts = r["ts"]
                     continue
+                missed = []
                 try:
                     self.connect()
+                    missed = self.catch_up()
                 except TokenExpired:
                     self._http.close()
                     raise
+                for u in missed:
+                    yield u
                 continue
 
             self.ts = r["ts"]
