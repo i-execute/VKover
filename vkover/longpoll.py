@@ -64,7 +64,7 @@ class LongPoll:
             if r.get("pts"):
                 self.pts = r["pts"]
             for u in r.get("updates", []):
-                yield Event(code=u[0], fields=list(u[1:]), ts=self.ts)
+                yield list(u)
 
     def close(self):
         self._http.close()

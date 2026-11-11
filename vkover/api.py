@@ -117,15 +117,82 @@ class VKover:
         self.client.close()
 
     def send(self, peer_id: int, text: str, **kw) -> int:
-        """Send a text message; returns message id."""
         r = self.client.call("messages.send", peer_id=peer_id,
                              random_id=int(time.time() * 1000) % 2**31,
                              message=text, **kw)
         return r if isinstance(r, int) else r.get("response", r)
 
+    def send_full(self, peer_id: int, text: str, **kw) -> dict:
+        return self.client.call("messages.send", peer_id=peer_id,
+                                random_id=int(time.time() * 1000) % 2**31,
+                                message=text, **kw)
+
     def request(self, method: str, **params):
         """Raw API call with any method name."""
         return self.client.call(method, **params)
+
+    MAX_PHOTOS = 10
+
+    def send_photos(self, peer_id: int, paths: list, text: str = "") -> dict:
+        paths = [p for p in paths][:self.MAX_PHOTOS]
+        atts = []
+        for p in paths:
+            up = self.client.call("photos.getMessagesUploadServer", peer_id=peer_id)
+            url = up.get("upload_url") if isinstance(up, dict) else None
+            if not url:
+                continue
+            with open(p, "rb") as f:
+                r = self.client._http.post(url, files={"photo": ("p.jpg", f, "image/jpeg")})
+                d = r.json() if r.status_code == 200 and r.content else {}
+            photo = d.get("photo") if isinstance(d, dict) else None
+            if not photo:
+                continue
+            saved = self.client.call("photos.saveMessagesPhoto", photo=photo, server=d.get("server"), hash=d.get("hash"))
+            it = saved[0] if isinstance(saved, list) and saved else {}
+            atts.append(f"photo{it.get('owner_id')}_{it.get('id')}")
+        if not atts:
+            return {}
+        kw = {"attachment": ",".join(atts)}
+        if text:
+            kw["message"] = text
+        return self.client.call("messages.send", peer_id=peer_id,
+                                random_id=int(time.time() * 1000) % 2**31, **kw)
+
+    def send_photo(self, peer_id: int, path: str, text: str = "") -> dict:
+        up = self.client.call("photos.getMessagesUploadServer", peer_id=peer_id)
+        url = up.get("upload_url") if isinstance(up, dict) else None
+        if not url:
+            return up
+        with open(path, "rb") as f:
+            files = {"photo": ("p.jpg", f, "image/jpeg")}
+            r = self.client._http.post(url, files=files)
+            d = r.json() if r.status_code == 200 and r.content else {}
+        photo = d.get("photo") if isinstance(d, dict) else None
+        if not photo:
+            return d
+        saved = self.client.call("photos.saveMessagesPhoto", photo=photo, server=d.get("server"), hash=d.get("hash"))
+        it = saved[0] if isinstance(saved, list) and saved else {}
+        att = f"photo{it.get('owner_id')}_{it.get('id')}"
+        kw = {"attachment": att}
+        if text:
+            kw["message"] = text
+        return self.client.call("messages.send", peer_id=peer_id,
+                                random_id=int(time.time() * 1000) % 2**31, **kw)
+
+    def send_video(self, peer_id: int, path: str, text: str = "") -> dict:
+        up = self.client.call("video.save", peer_id=peer_id, repeat=1, wall=0)
+        url = up.get("upload_url") if isinstance(up, dict) else None
+        if not url:
+            return up
+        with open(path, "rb") as f:
+            files = {"video_file": ("v.mp4", f, "video/mp4")}
+            self.client._http.post(url, files=files)
+        att = f"video{up.get('owner_id')}_{up.get('video_id')}"
+        kw = {"attachment": att}
+        if text:
+            kw["message"] = text
+        return self.client.call("messages.send", peer_id=peer_id,
+                                random_id=int(time.time() * 1000) % 2**31, **kw)
 
     def send_message_request(self, peer_id: int, text: str = "", **kw) -> dict:
         """Full messages.send response (not just id). HTML tags become format_data."""
